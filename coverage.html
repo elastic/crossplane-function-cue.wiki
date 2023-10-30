@@ -1,0 +1,960 @@
+
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+		<title>cuetools: Go Coverage Report</title>
+		<style>
+			body {
+				background: black;
+				color: rgb(80, 80, 80);
+			}
+			body, pre, #legend span {
+				font-family: Menlo, monospace;
+				font-weight: bold;
+			}
+			#topbar {
+				background: black;
+				position: fixed;
+				top: 0; left: 0; right: 0;
+				height: 42px;
+				border-bottom: 1px solid rgb(80, 80, 80);
+			}
+			#content {
+				margin-top: 50px;
+			}
+			#nav, #legend {
+				float: left;
+				margin-left: 10px;
+			}
+			#legend {
+				margin-top: 12px;
+			}
+			#nav {
+				margin-top: 10px;
+			}
+			#legend span {
+				margin: 0 5px;
+			}
+			.cov0 { color: rgb(192, 0, 0) }
+.cov1 { color: rgb(128, 128, 128) }
+.cov2 { color: rgb(116, 140, 131) }
+.cov3 { color: rgb(104, 152, 134) }
+.cov4 { color: rgb(92, 164, 137) }
+.cov5 { color: rgb(80, 176, 140) }
+.cov6 { color: rgb(68, 188, 143) }
+.cov7 { color: rgb(56, 200, 146) }
+.cov8 { color: rgb(44, 212, 149) }
+.cov9 { color: rgb(32, 224, 152) }
+.cov10 { color: rgb(20, 236, 155) }
+
+		</style>
+	</head>
+	<body>
+		<div id="topbar">
+			<div id="nav">
+				<select id="files">
+				
+				<option value="file0">github.com/elastic/crossplane-function-cue/internal/cuetools/extract-schema.go (80.6%)</option>
+				
+				<option value="file1">github.com/elastic/crossplane-function-cue/internal/cuetools/generate-openapi.go (75.0%)</option>
+				
+				<option value="file2">github.com/elastic/crossplane-function-cue/internal/cuetools/load.go (81.8%)</option>
+				
+				<option value="file3">github.com/elastic/crossplane-function-cue/internal/cuetools/package-script.go (81.8%)</option>
+				
+				<option value="file4">github.com/elastic/crossplane-function-cue/internal/cuetools/tester.go (81.4%)</option>
+				
+				<option value="file5">github.com/elastic/crossplane-function-cue/internal/fn/debug.go (89.2%)</option>
+				
+				<option value="file6">github.com/elastic/crossplane-function-cue/internal/fn/fn.go (84.6%)</option>
+				
+				</select>
+			</div>
+			<div id="legend">
+				<span>not tracked</span>
+			
+				<span class="cov0">not covered</span>
+				<span class="cov8">covered</span>
+			
+			</div>
+		</div>
+		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
+// license agreements. See the NOTICE file distributed with
+// this work for additional information regarding copyright
+// ownership. Elasticsearch B.V. licenses this file to you under
+// the Apache License, Version 2.0 (the "License"); you may
+// not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package cuetools
+
+import (
+        "bytes"
+        "encoding/json"
+        "fmt"
+        "io"
+        "strings"
+
+        "cuelang.org/go/cue/cuecontext"
+        "cuelang.org/go/cue/format"
+        "cuelang.org/go/encoding/openapi"
+        "github.com/ghodss/yaml"
+        "github.com/pkg/errors"
+)
+
+type expectedXRDVersion struct {
+        Name   string `json:"name"`
+        Schema struct {
+                OpenAPIV3Schema any `json:"openAPIV3Schema"`
+        } `json:"schema"`
+}
+
+type expectedXRD struct {
+        Spec struct {
+                Names struct {
+                        Kind string `json:"kind"`
+                } `json:"names"`
+                Versions []*expectedXRDVersion `json:"versions"`
+        } `json:"spec"`
+}
+
+type openapiSchema struct {
+        Info struct {
+                Title       string `json:"title"`
+                Description string `json:"description"`
+        } `json:"info"`
+        Components struct {
+                Schemas map[string]any `json:"schemas"`
+        } `json:"components"`
+}
+
+// ExtractSchema extracts an openAPI schema from a CRD/ XRD-like object and
+// returns the equivalent cue types.
+func ExtractSchema(reader io.Reader, pkg string) ([]byte, error) <span class="cov8" title="1">{
+        b, err := io.ReadAll(reader)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "read bytes")
+        }</span>
+        <span class="cov8" title="1">var xrd expectedXRD
+        err = yaml.Unmarshal(b, &amp;xrd)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "unmarshal crd/xrd")
+        }</span>
+        <span class="cov8" title="1">var pkgDecl string
+        if pkg != "" </span><span class="cov8" title="1">{
+                pkgDecl = fmt.Sprintf("package %s\n\n", pkg)
+        }</span>
+        <span class="cov8" title="1">out := bytes.NewBufferString(pkgDecl)
+        for _, version := range xrd.Spec.Versions </span><span class="cov8" title="1">{
+                var cueSchema openapiSchema
+                cueSchema.Info.Title = "generated cue schema"
+                v := version.Name
+                if len(v) &gt; 0 </span><span class="cov8" title="1">{
+                        v = strings.ToUpper(v[:1]) + v[1:]
+                }</span>
+                <span class="cov8" title="1">cueSchema.Components.Schemas = map[string]any{
+                        fmt.Sprintf("%s%s", xrd.Spec.Names.Kind, v): version.Schema.OpenAPIV3Schema,
+                }
+                jsonBytes, err := json.MarshalIndent(cueSchema, "", "  ")
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, errors.Wrap(err, "marshal schema")
+                }</span>
+                <span class="cov8" title="1">runtime := cuecontext.New()
+                val := runtime.CompileBytes(jsonBytes)
+                if val.Err() != nil </span><span class="cov0" title="0">{
+                        return nil, errors.Wrap(val.Err(), "compile generated schema object")
+                }</span>
+                <span class="cov8" title="1">astFile, err := openapi.Extract(val, &amp;openapi.Config{SelfContained: true})
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, errors.Wrap(err, "extract openAPI schema")
+                }</span>
+                <span class="cov8" title="1">b, err = format.Node(astFile, format.Simplify())
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, errors.Wrap(val.Err(), "format source")
+                }</span>
+                <span class="cov8" title="1">_, err = out.Write(b)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, errors.Wrap(err, "write bytes")
+                }</span>
+                <span class="cov8" title="1">_, _ = out.Write([]byte("\n"))</span>
+        }
+        <span class="cov8" title="1">return out.Bytes(), nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
+// license agreements. See the NOTICE file distributed with
+// this work for additional information regarding copyright
+// ownership. Elasticsearch B.V. licenses this file to you under
+// the Apache License, Version 2.0 (the "License"); you may
+// not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package cuetools
+
+import (
+        "bytes"
+        "encoding/json"
+        "fmt"
+
+        "cuelang.org/go/cue/format"
+        "cuelang.org/go/encoding/openapi"
+        "github.com/pkg/errors"
+)
+
+// GenerateOpenAPISchema generates an openapi schema using the contents of the supplied directory
+// and returns it prefixing it with a package declaration for the supplied package.
+func GenerateOpenAPISchema(dir, pkg string) ([]byte, error) <span class="cov8" title="1">{
+        iv, err := loadSingleInstanceValue(dir, nil)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">b, err := openapi.Gen(iv.value, &amp;openapi.Config{
+                Info: map[string]any{
+                        "title":       "XRD schemas",
+                        "description": fmt.Sprintf("Generated by %s, DO NOT EDIT", generator),
+                        "version":     "0.1.0",
+                },
+                SelfContained:    true,
+                ExpandReferences: true,
+        })
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "generate openAPI")
+        }</span>
+
+        <span class="cov8" title="1">var out bytes.Buffer
+        if pkg != "" </span><span class="cov8" title="1">{
+                _, _ = out.Write([]byte(fmt.Sprintf("package %s\n\n", pkg)))
+        }</span>
+        <span class="cov8" title="1">err = json.Indent(&amp;out, b, "", "  ")
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "write output")
+        }</span>
+        <span class="cov8" title="1">ret, err := format.Source(out.Bytes(), format.Simplify())
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "cue format")
+        }</span>
+        <span class="cov8" title="1">return ret, nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file2" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
+// license agreements. See the NOTICE file distributed with
+// this work for additional information regarding copyright
+// ownership. Elasticsearch B.V. licenses this file to you under
+// the Apache License, Version 2.0 (the "License"); you may
+// not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package cuetools
+
+import (
+        "fmt"
+
+        "cuelang.org/go/cue"
+        "cuelang.org/go/cue/build"
+        "cuelang.org/go/cue/cuecontext"
+        "cuelang.org/go/cue/load"
+        "github.com/pkg/errors"
+)
+
+type instanceValue struct {
+        instance *build.Instance
+        value    cue.Value
+}
+
+// loadSingleInstanceValue loads the package at the specific directory and returns the associated instance and value.
+func loadSingleInstanceValue(dir string, cfg *load.Config) (*instanceValue, error) <span class="cov8" title="1">{
+        configs := load.Instances([]string{dir}, cfg)
+        if len(configs) != 1 </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("expected exactly one instance, got %d", len(configs))
+        }</span>
+        <span class="cov8" title="1">config := configs[0]
+        if config.Err != nil </span><span class="cov8" title="1">{
+                return nil, errors.Wrap(config.Err, "load instance")
+        }</span>
+        <span class="cov8" title="1">runtime := cuecontext.New()
+        val := runtime.BuildInstance(config)
+        if val.Err() != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(val.Err(), "build instance")
+        }</span>
+        <span class="cov8" title="1">return &amp;instanceValue{instance: config, value: val}, nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file3" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
+// license agreements. See the NOTICE file distributed with
+// this work for additional information regarding copyright
+// ownership. Elasticsearch B.V. licenses this file to you under
+// the Apache License, Version 2.0 (the "License"); you may
+// not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package cuetools
+
+import (
+        "bytes"
+        "encoding/json"
+        "fmt"
+
+        "cuelang.org/go/cmd/cue/cmd"
+        "github.com/pkg/errors"
+)
+
+const generator = "xp-function-cue"
+
+// runDefCommand runs the equivalent of `cue def` using the cue command library instead of forking a cue process.
+// The semantics of doing this are iffy at best - it is generally unsafe to do this more than once in a single process
+// because of the state of cobra flags that is not cleared correctly across invocations.
+func runDefCommand(dir string) (_ []byte, finalErr error) <span class="cov8" title="1">{
+        command, err := cmd.New([]string{"def", "--inline-imports", dir})
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "create def command")
+        }</span>
+        <span class="cov8" title="1">var buf bytes.Buffer
+        command.SetOut(&amp;buf)
+        defer func() </span><span class="cov8" title="1">{
+                if r := recover(); r != nil </span><span class="cov0" title="0">{
+                        finalErr = fmt.Errorf("cue def: %s", buf.String())
+                }</span>
+        }()
+        <span class="cov8" title="1">if err := command.Execute(); err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "execute def command")
+        }</span>
+        <span class="cov8" title="1">return buf.Bytes(), nil</span>
+}
+
+type OutputFormat string
+
+const (
+        FormatRaw OutputFormat = "raw"
+        FormatCue OutputFormat = "cue"
+)
+
+type PackageScriptOpts struct {
+        OutputPackage string
+        Format        OutputFormat
+}
+
+// PackageScript generates self-contained definitions from the supplied directory and returns cue code for an object
+// with a _script property that contains the code as a string. The returned object has a package declaration
+// for the package supplied.
+func PackageScript(dir string, opts PackageScriptOpts) (_ []byte, finalErr error) <span class="cov8" title="1">{
+        defs, err := runDefCommand(dir)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+
+        <span class="cov8" title="1">if opts.Format == FormatRaw </span><span class="cov8" title="1">{
+                return defs, nil
+        }</span>
+
+        <span class="cov8" title="1">header := ""
+        if opts.OutputPackage != "" </span><span class="cov8" title="1">{
+                header = "package " + opts.OutputPackage
+        }</span>
+        <span class="cov8" title="1">jsonString, _ := json.Marshal(string(defs))
+        outputCode := fmt.Sprintf(`%s
+
+// generated by %s, DO NOT EDIT
+_script: %s
+`, header, generator, jsonString)
+        return []byte(outputCode), nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file4" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
+// license agreements. See the NOTICE file distributed with
+// this work for additional information regarding copyright
+// ownership. Elasticsearch B.V. licenses this file to you under
+// the Apache License, Version 2.0 (the "License"); you may
+// not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package cuetools
+
+import (
+        "encoding/json"
+        "fmt"
+        "io"
+        "os"
+        "path/filepath"
+        "sort"
+        "strings"
+
+        "cuelang.org/go/cue"
+        "cuelang.org/go/cue/load"
+        "cuelang.org/go/cue/parser"
+        fnv1beta1 "github.com/crossplane/function-sdk-go/proto/v1beta1"
+        "github.com/elastic/crossplane-function-cue/internal/fn"
+        "github.com/ghodss/yaml"
+        "github.com/pkg/errors"
+        godiff "github.com/pmezard/go-difflib/difflib"
+        "google.golang.org/protobuf/encoding/protojson"
+        "google.golang.org/protobuf/proto"
+)
+
+var TestOutput io.Writer = os.Stderr
+
+type TestConfig struct {
+        Package     string
+        TestPackage string
+        TestTags    []string
+        Debug       bool
+}
+
+type Tester struct {
+        config *TestConfig
+}
+
+// NewTester returns a test for the supplied configuration. It auto-discovers tags from test file names if needed.
+func NewTester(config TestConfig) (*Tester, error) <span class="cov8" title="1">{
+        ret := &amp;Tester{config: &amp;config}
+        if err := ret.init(); err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">return ret, nil</span>
+}
+
+func (t *Tester) init() error <span class="cov8" title="1">{
+        if t.config.Package == "" </span><span class="cov0" title="0">{
+                return fmt.Errorf("package was not specified")
+        }</span>
+        <span class="cov8" title="1">if t.config.TestPackage == "" </span><span class="cov8" title="1">{
+                t.config.TestPackage = fmt.Sprintf("%s/%s", strings.TrimSuffix(t.config.Package, "/"), "tests")
+        }</span>
+        // discover test tags from filenames
+        <span class="cov8" title="1">if len(t.config.TestTags) == 0 </span><span class="cov8" title="1">{
+                err := t.discoverTags()
+                if err != nil </span><span class="cov0" title="0">{
+                        return errors.Wrap(err, "discover tags")
+                }</span>
+                <span class="cov8" title="1">sort.Strings(t.config.TestTags)</span>
+        }
+        <span class="cov8" title="1">if len(t.config.TestTags) == 0 </span><span class="cov0" title="0">{
+                return fmt.Errorf("no test tags found even after auto-discovery")
+        }</span>
+        <span class="cov8" title="1">_, _ = fmt.Fprintf(TestOutput, "running test tags: %s\n", strings.Join(t.config.TestTags, ", "))
+        return nil</span>
+}
+
+func (t *Tester) discoverTags() error <span class="cov8" title="1">{
+        pattern := fmt.Sprintf("%s/*.cue", strings.TrimSuffix(t.config.TestPackage, "/"))
+        matches, err := filepath.Glob(pattern)
+        if err != nil </span><span class="cov0" title="0">{
+                return errors.Wrapf(err, "glob %s", pattern)
+        }</span>
+        <span class="cov8" title="1">for _, name := range matches </span><span class="cov8" title="1">{
+                base := filepath.Base(name)
+                pos := strings.Index(base, ".")
+                tag := base
+                if pos &gt; 0 </span><span class="cov8" title="1">{
+                        tag = base[:pos]
+                }</span>
+                <span class="cov8" title="1">t.config.TestTags = append(t.config.TestTags, tag)</span>
+        }
+        <span class="cov8" title="1">return nil</span>
+}
+
+func evalPackage(pkg string, tag string, expr string, into proto.Message) (finalErr error) <span class="cov8" title="1">{
+        iv, err := loadSingleInstanceValue(pkg, &amp;load.Config{Tags: []string{tag}})
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">val := iv.value
+        if expr != "" </span><span class="cov8" title="1">{
+                e, err := parser.ParseExpr("expression", expr)
+                if err != nil </span><span class="cov0" title="0">{
+                        return errors.Wrap(err, "parse expression")
+                }</span>
+                <span class="cov8" title="1">val = iv.value.Context().BuildExpr(e,
+                        cue.Scope(iv.value),
+                        cue.ImportPath(iv.instance.ID()),
+                        cue.InferBuiltins(true),
+                )
+                if val.Err() != nil </span><span class="cov0" title="0">{
+                        return errors.Wrap(val.Err(), "build expression")
+                }</span>
+        }
+        <span class="cov8" title="1">b, err := val.MarshalJSON()
+        if err != nil </span><span class="cov0" title="0">{
+                return errors.Wrap(err, "marshal json")
+        }</span>
+        <span class="cov8" title="1">err = protojson.Unmarshal(b, into)
+        if err != nil </span><span class="cov0" title="0">{
+                return errors.Wrap(err, "proto unmarshal")
+        }</span>
+        <span class="cov8" title="1">return nil</span>
+}
+
+// Run runs all tests and returns a consolidated error.
+func (t *Tester) Run() error <span class="cov8" title="1">{
+        var errs []error
+        function, err := fn.New(fn.Options{Debug: t.config.Debug})
+        if err != nil </span><span class="cov0" title="0">{
+                return errors.Wrap(err, "create function executor")
+        }</span>
+        <span class="cov8" title="1">codeBytes, err := runDefCommand(t.config.Package)
+        if err != nil </span><span class="cov0" title="0">{
+                return errors.Wrap(err, "create package script")
+        }</span>
+        <span class="cov8" title="1">for _, tag := range t.config.TestTags </span><span class="cov8" title="1">{
+                err := t.runTest(function, codeBytes, tag)
+                if err != nil </span><span class="cov8" title="1">{
+                        errs = append(errs, errors.Wrapf(err, "test %s", tag))
+                }</span>
+        }
+        <span class="cov8" title="1">if len(errs) &gt; 0 </span><span class="cov8" title="1">{
+                return fmt.Errorf("%d of %d tests had errors", len(errs), len(t.config.TestTags))
+        }</span>
+        <span class="cov8" title="1">return nil</span>
+}
+
+func canonicalYAML(in proto.Message) (string, error) <span class="cov8" title="1">{
+        b, err := protojson.Marshal(in)
+        if err != nil </span><span class="cov0" title="0">{
+                return "", err
+        }</span>
+        <span class="cov8" title="1">var ret any
+        err = json.Unmarshal(b, &amp;ret)
+        if err != nil </span><span class="cov0" title="0">{
+                return "", err
+        }</span>
+        <span class="cov8" title="1">b, err = yaml.Marshal(ret)
+        if err != nil </span><span class="cov0" title="0">{
+                return "", err
+        }</span>
+        <span class="cov8" title="1">return string(b), nil</span>
+}
+
+func (t *Tester) runTest(f *fn.Cue, codeBytes []byte, tag string) (finalErr error) <span class="cov8" title="1">{
+        _, _ = fmt.Fprintf(TestOutput, "&gt; run test %q\n", tag)
+        defer func() </span><span class="cov8" title="1">{
+                if finalErr != nil </span><span class="cov8" title="1">{
+                        _, _ = fmt.Fprintf(TestOutput, "FAIL %s: %s\n", tag, finalErr)
+                }</span> else<span class="cov8" title="1"> {
+                        _, _ = fmt.Fprintf(TestOutput, "PASS %s\n", tag)
+                }</span>
+        }()
+
+        <span class="cov8" title="1">var expected fnv1beta1.State
+        err := evalPackage(t.config.TestPackage, tag, "", &amp;expected)
+        if err != nil </span><span class="cov8" title="1">{
+                return errors.Wrap(err, "evaluate expected")
+        }</span>
+
+        <span class="cov8" title="1">var req fnv1beta1.RunFunctionRequest
+        err = evalPackage(t.config.TestPackage, tag, "_request", &amp;req)
+        if err != nil </span><span class="cov0" title="0">{
+                return errors.Wrap(err, "evaluate request")
+        }</span>
+
+        <span class="cov8" title="1">actual, err := f.Eval(&amp;req, string(codeBytes), fn.DebugOptions{Enabled: t.config.Debug})
+        if err != nil </span><span class="cov0" title="0">{
+                return errors.Wrap(err, "evaluate package with test request")
+        }</span>
+
+        <span class="cov8" title="1">expectedString, err := canonicalYAML(&amp;expected)
+        if err != nil </span><span class="cov0" title="0">{
+                return errors.Wrap(err, "serialize expected")
+        }</span>
+        <span class="cov8" title="1">actualString, err := canonicalYAML(actual)
+        if err != nil </span><span class="cov0" title="0">{
+                return errors.Wrap(err, "serialize actual")
+        }</span>
+        <span class="cov8" title="1">if expectedString == actualString </span><span class="cov8" title="1">{
+                return nil
+        }</span>
+
+        <span class="cov8" title="1">ud := godiff.UnifiedDiff{
+                A:        godiff.SplitLines(expectedString),
+                B:        godiff.SplitLines(actualString),
+                FromFile: "expected",
+                ToFile:   "actual",
+                Context:  3,
+        }
+        s, err := godiff.GetUnifiedDiffString(ud)
+        if err != nil </span><span class="cov0" title="0">{
+                return errors.Wrap(err, "diff expected against actual")
+        }</span>
+        <span class="cov8" title="1">_, _ = fmt.Fprintf(TestOutput, "diffs found:\n%s\n", strings.TrimSpace(s))
+        return fmt.Errorf("expected did not match actual")</span>
+}
+</pre>
+		
+		<pre class="file" id="file5" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
+// license agreements. See the NOTICE file distributed with
+// this work for additional information regarding copyright
+// ownership. Elasticsearch B.V. licenses this file to you under
+// the Apache License, Version 2.0 (the "License"); you may
+// not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package fn
+
+import (
+        "encoding/json"
+        "fmt"
+
+        "cuelang.org/go/cue/format"
+)
+
+// start debugging routines
+
+// noise that people typically wouldn't want to see when looking at inputs.
+var systemAttributes = []struct{ parent, name string }{
+        {"annotations", "kubectl.kubernetes.io/last-applied-configuration"},
+        {"metadata", "managedFields"},
+        {"metadata", "creationTimestamp"},
+        {"metadata", "generation"},
+        {"metadata", "resourceVersion"},
+        {"metadata", "uid"},
+}
+
+var systemAttrsLookup map[string]map[string]bool
+
+// init reformulates system attributes as a map for easier lookup.
+func init() <span class="cov8" title="1">{
+        systemAttrsLookup = map[string]map[string]bool{}
+        for _, attr := range systemAttributes </span><span class="cov8" title="1">{
+                attrMap, ok := systemAttrsLookup[attr.parent]
+                if !ok </span><span class="cov8" title="1">{
+                        attrMap = map[string]bool{}
+                        systemAttrsLookup[attr.parent] = attrMap
+                }</span>
+                <span class="cov8" title="1">attrMap[attr.name] = true</span>
+        }
+}
+
+// walkDelete performs a recursive walk on the supplied object to remove system generated
+// attributes.
+func walkDelete(input any, parent string) <span class="cov8" title="1">{
+        switch input := input.(type) </span>{
+        case []any:<span class="cov8" title="1">
+                for _, v := range input </span><span class="cov8" title="1">{
+                        walkDelete(v, parent)
+                }</span>
+        case map[string]any:<span class="cov8" title="1">
+                attrMap := systemAttrsLookup[parent]
+                for k, v := range input </span><span class="cov8" title="1">{
+                        if attrMap != nil &amp;&amp; attrMap[k] </span><span class="cov8" title="1">{
+                                delete(input, k)
+                                continue</span>
+                        }
+                        <span class="cov8" title="1">walkDelete(v, k)</span>
+                }
+        }
+}
+
+func (f *Cue) reserialize(jsonBytes []byte, raw bool) ([]byte, error) <span class="cov8" title="1">{
+        var input any
+        err := json.Unmarshal(jsonBytes, &amp;input)
+        if err != nil </span><span class="cov8" title="1">{
+                f.log.Info(fmt.Sprintf("JSON unmarshal error: %v", err))
+                return jsonBytes, err
+        }</span>
+        <span class="cov8" title="1">if !raw </span><span class="cov8" title="1">{
+                walkDelete(input, "")
+        }</span>
+        <span class="cov8" title="1">b, err := json.MarshalIndent(input, "", "  ")
+        if err != nil </span><span class="cov0" title="0">{
+                f.log.Info(fmt.Sprintf("JSON marshal error: %v", err))
+                return jsonBytes, err
+        }</span>
+        <span class="cov8" title="1">return b, nil</span>
+}
+
+// getDebugString modifies the supplied JSON bytes to remove k8s and crossplane generated metadata
+// and returns its serialized form as a formatted cue object for a better user experience.
+// In case of any errors, it returns the input bytes as a string.
+func (f *Cue) getDebugString(jsonBytes []byte, raw bool) string <span class="cov8" title="1">{
+        var err error
+        jsonBytes, err = f.reserialize(jsonBytes, raw)
+        if err != nil </span><span class="cov8" title="1">{
+                return string(jsonBytes)
+        }</span>
+        <span class="cov8" title="1">out, err := format.Source(jsonBytes, format.Simplify(), format.TabIndent(false), format.UseSpaces(2))
+        if err != nil </span><span class="cov0" title="0">{
+                f.log.Info(fmt.Sprintf("cue formatting error: %v", err))
+                return string(jsonBytes)
+        }</span>
+        <span class="cov8" title="1">return string(out)</span>
+}
+</pre>
+		
+		<pre class="file" id="file6" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
+// license agreements. See the NOTICE file distributed with
+// this work for additional information regarding copyright
+// ownership. Elasticsearch B.V. licenses this file to you under
+// the Apache License, Version 2.0 (the "License"); you may
+// not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package fn
+
+import (
+        "context"
+        "fmt"
+        "log"
+
+        "cuelang.org/go/cue/cuecontext"
+        "cuelang.org/go/cue/format"
+        "github.com/crossplane/crossplane-runtime/pkg/logging"
+        "github.com/crossplane/function-sdk-go"
+        fnv1beta1 "github.com/crossplane/function-sdk-go/proto/v1beta1"
+        "github.com/crossplane/function-sdk-go/request"
+        "github.com/crossplane/function-sdk-go/response"
+        input "github.com/elastic/crossplane-function-cue/pkg/input/v1beta1"
+        "github.com/pkg/errors"
+        "google.golang.org/protobuf/encoding/protojson"
+)
+
+// Options are options for the cue runner.
+type Options struct {
+        Logger logging.Logger
+        Debug  bool
+}
+
+// Cue runs cue scripts that adhere to a specific interface.
+type Cue struct {
+        fnv1beta1.UnimplementedFunctionRunnerServiceServer
+        log   logging.Logger
+        debug bool
+}
+
+// New creates a cue runner.
+func New(opts Options) (*Cue, error) <span class="cov8" title="1">{
+        if opts.Logger == nil </span><span class="cov8" title="1">{
+                var err error
+                opts.Logger, err = function.NewLogger(opts.Debug)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+        }
+        <span class="cov8" title="1">return &amp;Cue{
+                log:   opts.Logger,
+                debug: opts.Debug,
+        }, nil</span>
+}
+
+// DebugOptions are per-eval debug options.
+type DebugOptions struct {
+        Enabled bool // enable input/ output debugging
+        Raw     bool // do not remove any "noise" attributes in the input object
+        Script  bool // render the final script as a debug output
+}
+
+// Eval evaluates the supplied script with an additional _request object using the supplied request and returns the
+// response as a State message.
+func (f *Cue) Eval(in *fnv1beta1.RunFunctionRequest, script string, debug DebugOptions) (*fnv1beta1.State, error) <span class="cov8" title="1">{
+        // input request only contains properties as documented in the interface, not the whole object
+        req := &amp;fnv1beta1.RunFunctionRequest{
+                Observed: in.GetObserved(),
+                Desired:  in.GetDesired(),
+                Context:  in.GetContext(),
+        }
+        // extract request as object
+        reqBytes, err := protojson.MarshalOptions{Indent: "  "}.Marshal(req)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "proto json marshal")
+        }</span>
+
+        <span class="cov8" title="1">preamble := "_request: "
+        if debug.Enabled </span><span class="cov8" title="1">{
+                log.Printf("[request:begin]\n%s %s\n[request:end]\n", preamble, f.getDebugString(reqBytes, debug.Raw))
+        }</span>
+
+        // format the additional input for now, should not be needed in production
+        <span class="cov8" title="1">code, err := format.Source([]byte(preamble+string(reqBytes)), format.TabIndent(false), format.UseSpaces(2))
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "format generated code")
+        }</span>
+
+        // evaluate the script with the added _request variable
+        <span class="cov8" title="1">finalScript := script + "\n" + string(code)
+        if debug.Script </span><span class="cov8" title="1">{
+                log.Printf("[script:begin]\n%s\n[script:end]\n", finalScript)
+        }</span>
+
+        <span class="cov8" title="1">runtime := cuecontext.New()
+        val := runtime.CompileBytes([]byte(finalScript))
+        if val.Err() != nil </span><span class="cov8" title="1">{
+                return nil, errors.Wrap(val.Err(), "compile cue code")
+        }</span>
+        <span class="cov8" title="1">resBytes, err := val.MarshalJSON() // this can fail if value is not concrete
+        if err != nil </span><span class="cov8" title="1">{
+                return nil, errors.Wrap(err, "marshal cue output")
+        }</span>
+        <span class="cov8" title="1">if debug.Enabled </span><span class="cov8" title="1">{
+                log.Printf("[response:begin]\n%s\n[response:end]\n", f.getDebugString(resBytes, debug.Raw))
+        }</span>
+
+        <span class="cov8" title="1">var ret fnv1beta1.State
+        err = protojson.Unmarshal(resBytes, &amp;ret)
+        if err != nil </span><span class="cov8" title="1">{
+                return nil, errors.Wrap(err, "unmarshal cue output using proto json")
+        }</span>
+        <span class="cov8" title="1">return &amp;ret, nil</span>
+}
+
+// RunFunction runs the function. It expects a single script that is complete except for a `_request`
+// variable that the function runner supplies.
+func (f *Cue) RunFunction(_ context.Context, req *fnv1beta1.RunFunctionRequest) (outRes *fnv1beta1.RunFunctionResponse, finalErr error) <span class="cov8" title="1">{
+        tag := req.GetMeta().GetTag()
+        if tag == "" </span><span class="cov0" title="0">{
+                tag = "&lt;unknown&gt;"
+        }</span>
+        <span class="cov8" title="1">logger := f.log.WithValues("tag", tag)
+        logger.Info("Running Function")
+
+        // setup response with desired state set up upstream functions
+        res := response.To(req, response.DefaultTTL)
+
+        // automatically handle errors and response logging
+        defer func() </span><span class="cov8" title="1">{
+                if finalErr == nil </span><span class="cov8" title="1">{
+                        f.log.Info("cue module executed successfully")
+                        response.Normal(outRes, "cue module executed successfully")
+                        return
+                }</span>
+                <span class="cov0" title="0">f.log.Info(finalErr.Error())
+                response.Fatal(res, finalErr)
+                outRes = res</span>
+        }()
+
+        // get inputs
+        <span class="cov8" title="1">in := &amp;input.CueFunctionParams{}
+        if err := request.GetInput(req, in); err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "unable to get input")
+        }</span>
+        <span class="cov8" title="1">if in.Spec.Script == "" </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("input script was not specified")
+        }</span>
+
+        <span class="cov8" title="1">state, err := f.Eval(req, in.Spec.Script, DebugOptions{
+                Enabled: f.debug || in.Spec.Debug,
+                Raw:     in.Spec.DebugRaw,
+                Script:  in.Spec.DebugScript,
+        })
+        if err != nil </span><span class="cov0" title="0">{
+                return res, errors.Wrap(err, "eval script")
+        }</span>
+        <span class="cov8" title="1">return f.mergeResponse(res, state), nil</span>
+}
+
+func (f *Cue) mergeResponse(res *fnv1beta1.RunFunctionResponse, desired *fnv1beta1.State) *fnv1beta1.RunFunctionResponse <span class="cov8" title="1">{
+        // selectively add returned resources without deleting any previous desired state
+        if res.Desired == nil </span><span class="cov8" title="1">{
+                res.Desired = &amp;fnv1beta1.State{}
+        }</span>
+        <span class="cov8" title="1">if res.Desired.Resources == nil </span><span class="cov8" title="1">{
+                res.Desired.Resources = map[string]*fnv1beta1.Resource{}
+        }</span>
+        // only set desired composite if the cue script actually returns it
+        <span class="cov8" title="1">if desired.GetComposite() != nil </span><span class="cov8" title="1">{
+                res.Desired.Composite = desired.GetComposite()
+        }</span>
+        // set desired resources from cue output
+        <span class="cov8" title="1">for k, v := range desired.GetResources() </span><span class="cov8" title="1">{
+                res.Desired.Resources[k] = v
+        }</span>
+        <span class="cov8" title="1">return res</span>
+}
+</pre>
+		
+		</div>
+	</body>
+	<script>
+	(function() {
+		var files = document.getElementById('files');
+		var visible;
+		files.addEventListener('change', onChange, false);
+		function select(part) {
+			if (visible)
+				visible.style.display = 'none';
+			visible = document.getElementById(part);
+			if (!visible)
+				return;
+			files.value = part;
+			visible.style.display = 'block';
+			location.hash = part;
+		}
+		function onChange() {
+			select(files.value);
+			window.scrollTo(0, 0);
+		}
+		if (location.hash != "") {
+			select(location.hash.substr(1));
+		}
+		if (!visible) {
+			select("file0");
+		}
+	})();
+	</script>
+</html>
