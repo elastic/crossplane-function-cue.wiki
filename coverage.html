@@ -65,7 +65,7 @@
 				
 				<option value="file4">github.com/elastic/crossplane-function-cue/internal/cuetools/tester.go (81.4%)</option>
 				
-				<option value="file5">github.com/elastic/crossplane-function-cue/internal/fn/debug.go (89.2%)</option>
+				<option value="file5">github.com/elastic/crossplane-function-cue/internal/fn/debug.go (90.0%)</option>
 				
 				<option value="file6">github.com/elastic/crossplane-function-cue/internal/fn/fn.go (84.6%)</option>
 				
@@ -656,6 +656,8 @@ import (
         "cuelang.org/go/cue/format"
 )
 
+const connectionDetailsKey = "connectionDetails"
+
 // start debugging routines
 
 // noise that people typically wouldn't want to see when looking at inputs.
@@ -692,7 +694,12 @@ func walkDelete(input any, parent string) <span class="cov8" title="1">{
                         walkDelete(v, parent)
                 }</span>
         case map[string]any:<span class="cov8" title="1">
-                attrMap := systemAttrsLookup[parent]
+                if parent == connectionDetailsKey </span><span class="cov8" title="1">{
+                        for k := range input </span><span class="cov8" title="1">{
+                                input[k] = "&lt;redacted&gt;"
+                        }</span>
+                }
+                <span class="cov8" title="1">attrMap := systemAttrsLookup[parent]
                 for k, v := range input </span><span class="cov8" title="1">{
                         if attrMap != nil &amp;&amp; attrMap[k] </span><span class="cov8" title="1">{
                                 delete(input, k)
