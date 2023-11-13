@@ -696,7 +696,7 @@ func walkDelete(input any, parent string) <span class="cov8" title="1">{
         case map[string]any:<span class="cov8" title="1">
                 if parent == connectionDetailsKey </span><span class="cov8" title="1">{
                         for k := range input </span><span class="cov8" title="1">{
-                                input[k] = "&lt;redacted&gt;"
+                                input[k] = []byte("&lt;redacted&gt;")
                         }</span>
                 }
                 <span class="cov8" title="1">attrMap := systemAttrsLookup[parent]
