@@ -67,7 +67,7 @@
 				
 				<option value="file5">github.com/elastic/crossplane-function-cue/internal/fn/debug.go (90.0%)</option>
 				
-				<option value="file6">github.com/elastic/crossplane-function-cue/internal/fn/fn.go (86.3%)</option>
+				<option value="file6">github.com/elastic/crossplane-function-cue/internal/fn/fn.go (80.2%)</option>
 				
 				</select>
 			</div>
@@ -775,6 +775,9 @@ import (
         "context"
         "fmt"
         "log"
+        "time"
+
+        "google.golang.org/protobuf/types/known/durationpb"
 
         "cuelang.org/go/cue/cuecontext"
         "cuelang.org/go/cue/format"
@@ -926,7 +929,19 @@ func (f *Cue) RunFunction(_ context.Context, req *fnv1beta1.RunFunctionRequest) 
         <span class="cov8" title="1">if in.Spec.Script == "" </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("input script was not specified")
         }</span>
-
+        <span class="cov8" title="1">if in.Spec.DebugNew </span><span class="cov0" title="0">{
+                if len(req.GetObserved().GetResources()) == 0 </span><span class="cov0" title="0">{
+                        debugThis = true
+                }</span>
+        }
+        <span class="cov8" title="1">if in.Spec.TTL != "" </span><span class="cov0" title="0">{
+                d, err := time.ParseDuration(in.Spec.TTL)
+                if err != nil </span><span class="cov0" title="0">{
+                        logger.Info(fmt.Sprintf("invalid TTL: %s, %v", in.Spec.TTL, err))
+                }</span> else<span class="cov0" title="0"> {
+                        res.GetMeta().Ttl = durationpb.New(d)
+                }</span>
+        }
         <span class="cov8" title="1">state, err := f.Eval(req, in.Spec.Script, DebugOptions{
                 Enabled: f.debug || in.Spec.Debug || debugThis,
                 Raw:     in.Spec.DebugRaw,
