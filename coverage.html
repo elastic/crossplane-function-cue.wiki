@@ -55,19 +55,21 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/elastic/crossplane-function-cue/internal/cuetools/extract-schema.go (80.6%)</option>
+				<option value="file0">github.com/elastic/crossplane-function-cue/internal/cuetools/diff.go (22.9%)</option>
 				
-				<option value="file1">github.com/elastic/crossplane-function-cue/internal/cuetools/generate-openapi.go (75.0%)</option>
+				<option value="file1">github.com/elastic/crossplane-function-cue/internal/cuetools/extract-schema.go (80.6%)</option>
 				
-				<option value="file2">github.com/elastic/crossplane-function-cue/internal/cuetools/load.go (81.8%)</option>
+				<option value="file2">github.com/elastic/crossplane-function-cue/internal/cuetools/generate-openapi.go (75.0%)</option>
 				
-				<option value="file3">github.com/elastic/crossplane-function-cue/internal/cuetools/package-script.go (84.0%)</option>
+				<option value="file3">github.com/elastic/crossplane-function-cue/internal/cuetools/load.go (81.8%)</option>
 				
-				<option value="file4">github.com/elastic/crossplane-function-cue/internal/cuetools/tester.go (81.4%)</option>
+				<option value="file4">github.com/elastic/crossplane-function-cue/internal/cuetools/package-script.go (84.0%)</option>
 				
-				<option value="file5">github.com/elastic/crossplane-function-cue/internal/fn/debug.go (90.0%)</option>
+				<option value="file5">github.com/elastic/crossplane-function-cue/internal/cuetools/tester.go (81.0%)</option>
 				
-				<option value="file6">github.com/elastic/crossplane-function-cue/internal/fn/fn.go (80.2%)</option>
+				<option value="file6">github.com/elastic/crossplane-function-cue/internal/fn/debug.go (90.0%)</option>
+				
+				<option value="file7">github.com/elastic/crossplane-function-cue/internal/fn/fn.go (80.2%)</option>
 				
 				</select>
 			</div>
@@ -82,6 +84,99 @@
 		<div id="content">
 		
 		<pre class="file" id="file0" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
+// license agreements. See the NOTICE file distributed with
+// this work for additional information regarding copyright
+// ownership. Elasticsearch B.V. licenses this file to you under
+// the Apache License, Version 2.0 (the "License"); you may
+// not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package cuetools
+
+import (
+        "fmt"
+        "os"
+        "os/exec"
+        "path/filepath"
+        "regexp"
+        "strings"
+
+        "github.com/pkg/errors"
+        godiff "github.com/pmezard/go-difflib/difflib"
+)
+
+const (
+        ExternalDiffEnvVar = "XP_FUNCTION_CUE_DIFF"
+)
+
+func printNativeDiffs(expectedString, actualString string) error <span class="cov8" title="1">{
+        ud := godiff.UnifiedDiff{
+                A:        godiff.SplitLines(expectedString),
+                B:        godiff.SplitLines(actualString),
+                FromFile: "expected",
+                ToFile:   "actual",
+                Context:  3,
+        }
+        s, err := godiff.GetUnifiedDiffString(ud)
+        if err != nil </span><span class="cov0" title="0">{
+                return errors.Wrap(err, "diff expected against actual")
+        }</span>
+        <span class="cov8" title="1">_, _ = fmt.Fprintf(TestOutput, "diffs found:\n%s\n", strings.TrimSpace(s))
+        return nil</span>
+}
+
+func printDiffs(expectedString, actualString string) error <span class="cov8" title="1">{
+        externalDiff := os.Getenv(ExternalDiffEnvVar)
+        if externalDiff == "" </span><span class="cov8" title="1">{
+                return printNativeDiffs(expectedString, actualString)
+        }</span>
+        // use the logic of external kubectl diffs to run the command
+        <span class="cov0" title="0">args := strings.Split(externalDiff, " ")
+        cmd := args[0]
+        args = args[1:]
+        var realArgs []string
+        isValidChar := regexp.MustCompile(`^[a-zA-Z0-9-=]+$`).MatchString
+        for _, arg := range args </span><span class="cov0" title="0">{
+                if isValidChar(arg) </span><span class="cov0" title="0">{
+                        realArgs = append(realArgs, arg)
+                }</span>
+        }
+
+        <span class="cov0" title="0">dir, err := os.MkdirTemp("", "diff*")
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov0" title="0">defer func() </span><span class="cov0" title="0">{
+                _ = os.RemoveAll(dir)
+        }</span>()
+        <span class="cov0" title="0">eFile := filepath.Join(dir, "expected.yaml")
+        err = os.WriteFile(eFile, []byte(expectedString), 0o644)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov0" title="0">aFile := filepath.Join(dir, "actual.yaml")
+        err = os.WriteFile(aFile, []byte(actualString), 0o644)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov0" title="0">realArgs = append(realArgs, eFile, aFile)
+        c := exec.Command(cmd, realArgs...)
+        c.Stdout = TestOutput
+        c.Stderr = TestOutput
+        return c.Run()</span>
+}
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
 // license agreements. See the NOTICE file distributed with
 // this work for additional information regarding copyright
 // ownership. Elasticsearch B.V. licenses this file to you under
@@ -194,7 +289,7 @@ func ExtractSchema(reader io.Reader, pkg string) ([]byte, error) <span class="co
 }
 </pre>
 		
-		<pre class="file" id="file1" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
+		<pre class="file" id="file2" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
 // license agreements. See the NOTICE file distributed with
 // this work for additional information regarding copyright
 // ownership. Elasticsearch B.V. licenses this file to you under
@@ -259,7 +354,7 @@ func GenerateOpenAPISchema(dir, pkg string) ([]byte, error) <span class="cov8" t
 }
 </pre>
 		
-		<pre class="file" id="file2" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
+		<pre class="file" id="file3" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
 // license agreements. See the NOTICE file distributed with
 // this work for additional information regarding copyright
 // ownership. Elasticsearch B.V. licenses this file to you under
@@ -312,7 +407,7 @@ func loadSingleInstanceValue(dir string, cfg *load.Config) (*instanceValue, erro
 }
 </pre>
 		
-		<pre class="file" id="file3" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
+		<pre class="file" id="file4" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
 // license agreements. See the NOTICE file distributed with
 // this work for additional information regarding copyright
 // ownership. Elasticsearch B.V. licenses this file to you under
@@ -408,7 +503,7 @@ func PackageScript(dir string, opts PackageScriptOpts) (_ []byte, finalErr error
 }
 </pre>
 		
-		<pre class="file" id="file4" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
+		<pre class="file" id="file5" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
 // license agreements. See the NOTICE file distributed with
 // this work for additional information regarding copyright
 // ownership. Elasticsearch B.V. licenses this file to you under
@@ -443,7 +538,6 @@ import (
         "github.com/elastic/crossplane-function-cue/internal/fn"
         "github.com/ghodss/yaml"
         "github.com/pkg/errors"
-        godiff "github.com/pmezard/go-difflib/difflib"
         "google.golang.org/protobuf/encoding/protojson"
         "google.golang.org/protobuf/proto"
 )
@@ -620,23 +714,15 @@ func (t *Tester) runTest(f *fn.Cue, codeBytes []byte, tag string) (finalErr erro
                 return nil
         }</span>
 
-        <span class="cov8" title="1">ud := godiff.UnifiedDiff{
-                A:        godiff.SplitLines(expectedString),
-                B:        godiff.SplitLines(actualString),
-                FromFile: "expected",
-                ToFile:   "actual",
-                Context:  3,
-        }
-        s, err := godiff.GetUnifiedDiffString(ud)
+        <span class="cov8" title="1">err = printDiffs(expectedString, actualString)
         if err != nil </span><span class="cov0" title="0">{
-                return errors.Wrap(err, "diff expected against actual")
+                _, _ = fmt.Fprintln(TestOutput, "error in running diff:", err)
         }</span>
-        <span class="cov8" title="1">_, _ = fmt.Fprintf(TestOutput, "diffs found:\n%s\n", strings.TrimSpace(s))
-        return fmt.Errorf("expected did not match actual")</span>
+        <span class="cov8" title="1">return fmt.Errorf("expected did not match actual")</span>
 }
 </pre>
 		
-		<pre class="file" id="file5" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
+		<pre class="file" id="file6" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
 // license agreements. See the NOTICE file distributed with
 // this work for additional information regarding copyright
 // ownership. Elasticsearch B.V. licenses this file to you under
@@ -752,7 +838,7 @@ func (f *Cue) getDebugString(jsonBytes []byte, raw bool) string <span class="cov
 }
 </pre>
 		
-		<pre class="file" id="file6" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
+		<pre class="file" id="file7" style="display: none">// Licensed to Elasticsearch B.V. under one or more contributor
 // license agreements. See the NOTICE file distributed with
 // this work for additional information regarding copyright
 // ownership. Elasticsearch B.V. licenses this file to you under
