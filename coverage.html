@@ -65,11 +65,11 @@
 				
 				<option value="file4">github.com/elastic/crossplane-function-cue/internal/cuetools/package-script.go (84.0%)</option>
 				
-				<option value="file5">github.com/elastic/crossplane-function-cue/internal/cuetools/tester.go (81.0%)</option>
+				<option value="file5">github.com/elastic/crossplane-function-cue/internal/cuetools/tester.go (79.6%)</option>
 				
 				<option value="file6">github.com/elastic/crossplane-function-cue/internal/fn/debug.go (90.0%)</option>
 				
-				<option value="file7">github.com/elastic/crossplane-function-cue/internal/fn/fn.go (80.2%)</option>
+				<option value="file7">github.com/elastic/crossplane-function-cue/internal/fn/fn.go (80.6%)</option>
 				
 				</select>
 			</div>
@@ -545,10 +545,13 @@ import (
 var TestOutput io.Writer = os.Stderr
 
 type TestConfig struct {
-        Package     string
-        TestPackage string
-        TestTags    []string
-        Debug       bool
+        Package                   string
+        TestPackage               string
+        TestTags                  []string
+        RequestVar                string
+        ResponseVar               string
+        LegacyDesiredOnlyResponse bool
+        Debug                     bool
 }
 
 type Tester struct {
@@ -685,19 +688,39 @@ func (t *Tester) runTest(f *fn.Cue, codeBytes []byte, tag string) (finalErr erro
                 }</span>
         }()
 
-        <span class="cov8" title="1">var expected fnv1beta1.State
-        err := evalPackage(t.config.TestPackage, tag, "", &amp;expected)
+        <span class="cov8" title="1">requestVar := "request"
+        if t.config.RequestVar != "" </span><span class="cov0" title="0">{
+                requestVar = t.config.RequestVar
+        }</span>
+
+        <span class="cov8" title="1">var responseVar string
+        switch t.config.ResponseVar </span>{
+        case ".":<span class="cov0" title="0">
+                responseVar = ""</span>
+        case "":<span class="cov8" title="1">
+                responseVar = "response"</span>
+        default:<span class="cov0" title="0">
+                responseVar = t.config.ResponseVar</span>
+        }
+
+        <span class="cov8" title="1">var expected fnv1beta1.RunFunctionResponse
+        err := evalPackage(t.config.TestPackage, tag, responseVar, &amp;expected)
         if err != nil </span><span class="cov8" title="1">{
                 return errors.Wrap(err, "evaluate expected")
         }</span>
 
         <span class="cov8" title="1">var req fnv1beta1.RunFunctionRequest
-        err = evalPackage(t.config.TestPackage, tag, "_request", &amp;req)
+        err = evalPackage(t.config.TestPackage, tag, requestVar, &amp;req)
         if err != nil </span><span class="cov0" title="0">{
                 return errors.Wrap(err, "evaluate request")
         }</span>
 
-        <span class="cov8" title="1">actual, err := f.Eval(&amp;req, string(codeBytes), fn.DebugOptions{Enabled: t.config.Debug})
+        <span class="cov8" title="1">actual, err := f.Eval(&amp;req, string(codeBytes), fn.EvalOptions{
+                RequestVar:          requestVar,
+                ResponseVar:         responseVar,
+                DesiredOnlyResponse: t.config.LegacyDesiredOnlyResponse,
+                Debug:               fn.DebugOptions{Enabled: t.config.Debug},
+        })
         if err != nil </span><span class="cov0" title="0">{
                 return errors.Wrap(err, "evaluate package with test request")
         }</span>
@@ -863,10 +886,10 @@ import (
         "log"
         "time"
 
-        "google.golang.org/protobuf/types/known/durationpb"
-
+        "cuelang.org/go/cue"
         "cuelang.org/go/cue/cuecontext"
-        "cuelang.org/go/cue/format"
+        "cuelang.org/go/cue/parser"
+
         "github.com/crossplane/crossplane-runtime/pkg/logging"
         "github.com/crossplane/function-sdk-go"
         fnv1beta1 "github.com/crossplane/function-sdk-go/proto/v1beta1"
@@ -875,6 +898,8 @@ import (
         input "github.com/elastic/crossplane-function-cue/pkg/input/v1beta1"
         "github.com/pkg/errors"
         "google.golang.org/protobuf/encoding/protojson"
+        "google.golang.org/protobuf/types/known/durationpb"
+        "google.golang.org/protobuf/types/known/structpb"
 )
 
 const debugAnnotation = "crossplane-function-cue/debug"
@@ -914,9 +939,16 @@ type DebugOptions struct {
         Script  bool // render the final script as a debug output
 }
 
-// Eval evaluates the supplied script with an additional _request object using the supplied request and returns the
-// response as a State message.
-func (f *Cue) Eval(in *fnv1beta1.RunFunctionRequest, script string, debug DebugOptions) (*fnv1beta1.State, error) <span class="cov8" title="1">{
+type EvalOptions struct {
+        RequestVar          string
+        ResponseVar         string
+        DesiredOnlyResponse bool
+        Debug               DebugOptions
+}
+
+// Eval evaluates the supplied script with an additional script that includes the supplied request and returns the
+// response.
+func (f *Cue) Eval(in *fnv1beta1.RunFunctionRequest, script string, opts EvalOptions) (*fnv1beta1.RunFunctionResponse, error) <span class="cov8" title="1">{
         // input request only contains properties as documented in the interface, not the whole object
         req := &amp;fnv1beta1.RunFunctionRequest{
                 Observed: in.GetObserved(),
@@ -929,20 +961,13 @@ func (f *Cue) Eval(in *fnv1beta1.RunFunctionRequest, script string, debug DebugO
                 return nil, errors.Wrap(err, "proto json marshal")
         }</span>
 
-        <span class="cov8" title="1">preamble := "_request: "
-        if debug.Enabled </span><span class="cov8" title="1">{
-                log.Printf("[request:begin]\n%s %s\n[request:end]\n", preamble, f.getDebugString(reqBytes, debug.Raw))
+        <span class="cov8" title="1">preamble := fmt.Sprintf("%s: ", opts.RequestVar)
+        if opts.Debug.Enabled </span><span class="cov8" title="1">{
+                log.Printf("[request:begin]\n%s %s\n[request:end]\n", preamble, f.getDebugString(reqBytes, opts.Debug.Raw))
         }</span>
 
-        // format the additional input for now, should not be needed in production
-        <span class="cov8" title="1">code, err := format.Source([]byte(preamble+string(reqBytes)), format.TabIndent(false), format.UseSpaces(2))
-        if err != nil </span><span class="cov0" title="0">{
-                return nil, errors.Wrap(err, "format generated code")
-        }</span>
-
-        // evaluate the script with the added _request variable
-        <span class="cov8" title="1">finalScript := script + "\n" + string(code)
-        if debug.Script </span><span class="cov8" title="1">{
+        <span class="cov8" title="1">finalScript := fmt.Sprintf("%s\n%s %s\n", script, preamble, reqBytes)
+        if opts.Debug.Script </span><span class="cov8" title="1">{
                 log.Printf("[script:begin]\n%s\n[script:end]\n", finalScript)
         }</span>
 
@@ -951,23 +976,46 @@ func (f *Cue) Eval(in *fnv1beta1.RunFunctionRequest, script string, debug DebugO
         if val.Err() != nil </span><span class="cov8" title="1">{
                 return nil, errors.Wrap(val.Err(), "compile cue code")
         }</span>
+
+        <span class="cov8" title="1">if opts.ResponseVar != "" </span><span class="cov8" title="1">{
+                e, err := parser.ParseExpr("expression", opts.ResponseVar)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, errors.Wrap(err, "parse response expression")
+                }</span>
+                <span class="cov8" title="1">val = val.Context().BuildExpr(e,
+                        cue.Scope(val),
+                        cue.InferBuiltins(true),
+                )
+                if val.Err() != nil </span><span class="cov0" title="0">{
+                        return nil, errors.Wrap(val.Err(), "build response expression")
+                }</span>
+        }
+
         <span class="cov8" title="1">resBytes, err := val.MarshalJSON() // this can fail if value is not concrete
         if err != nil </span><span class="cov8" title="1">{
                 return nil, errors.Wrap(err, "marshal cue output")
         }</span>
-        <span class="cov8" title="1">if debug.Enabled </span><span class="cov8" title="1">{
-                log.Printf("[response:begin]\n%s\n[response:end]\n", f.getDebugString(resBytes, debug.Raw))
+        <span class="cov8" title="1">if opts.Debug.Enabled </span><span class="cov8" title="1">{
+                log.Printf("[response:begin]\n%s\n[response:end]\n", f.getDebugString(resBytes, opts.Debug.Raw))
         }</span>
 
-        <span class="cov8" title="1">var ret fnv1beta1.State
-        err = protojson.Unmarshal(resBytes, &amp;ret)
-        if err != nil </span><span class="cov8" title="1">{
+        <span class="cov8" title="1">var ret fnv1beta1.RunFunctionResponse
+        if opts.DesiredOnlyResponse </span><span class="cov8" title="1">{
+                var state fnv1beta1.State
+                err = protojson.Unmarshal(resBytes, &amp;state)
+                if err == nil </span><span class="cov8" title="1">{
+                        ret.Desired = &amp;state
+                }</span>
+        } else<span class="cov8" title="1"> {
+                err = protojson.Unmarshal(resBytes, &amp;ret)
+        }</span>
+        <span class="cov8" title="1">if err != nil </span><span class="cov8" title="1">{
                 return nil, errors.Wrap(err, "unmarshal cue output using proto json")
         }</span>
         <span class="cov8" title="1">return &amp;ret, nil</span>
 }
 
-// RunFunction runs the function. It expects a single script that is complete except for a `_request`
+// RunFunction runs the function. It expects a single script that is complete, except for a request
 // variable that the function runner supplies.
 func (f *Cue) RunFunction(_ context.Context, req *fnv1beta1.RunFunctionRequest) (outRes *fnv1beta1.RunFunctionResponse, finalErr error) <span class="cov8" title="1">{
         // setup response with desired state set up upstream functions
@@ -1028,18 +1076,37 @@ func (f *Cue) RunFunction(_ context.Context, req *fnv1beta1.RunFunctionRequest) 
                         res.GetMeta().Ttl = durationpb.New(d)
                 }</span>
         }
-        <span class="cov8" title="1">state, err := f.Eval(req, in.Spec.Script, DebugOptions{
-                Enabled: f.debug || in.Spec.Debug || debugThis,
-                Raw:     in.Spec.DebugRaw,
-                Script:  in.Spec.DebugScript,
+        // set up the request and response variables
+        <span class="cov8" title="1">requestVar := "#request"
+        if in.Spec.RequestVar != "" </span><span class="cov0" title="0">{
+                requestVar = in.Spec.RequestVar
+        }</span>
+        <span class="cov8" title="1">var responseVar string
+        switch in.Spec.ResponseVar </span>{
+        case ".":<span class="cov0" title="0">
+                responseVar = ""</span>
+        case "":<span class="cov8" title="1">
+                responseVar = "response"</span>
+        default:<span class="cov0" title="0">
+                responseVar = in.Spec.ResponseVar</span>
+        }
+        <span class="cov8" title="1">state, err := f.Eval(req, in.Spec.Script, EvalOptions{
+                RequestVar:          requestVar,
+                ResponseVar:         responseVar,
+                DesiredOnlyResponse: in.Spec.LegacyDesiredOnlyResponse,
+                Debug: DebugOptions{
+                        Enabled: f.debug || in.Spec.Debug || debugThis,
+                        Raw:     in.Spec.DebugRaw,
+                        Script:  in.Spec.DebugScript,
+                },
         })
         if err != nil </span><span class="cov0" title="0">{
                 return res, errors.Wrap(err, "eval script")
         }</span>
-        <span class="cov8" title="1">return f.mergeResponse(res, state), nil</span>
+        <span class="cov8" title="1">return f.mergeResponse(res, state)</span>
 }
 
-func (f *Cue) mergeResponse(res *fnv1beta1.RunFunctionResponse, desired *fnv1beta1.State) *fnv1beta1.RunFunctionResponse <span class="cov8" title="1">{
+func (f *Cue) mergeResponse(res *fnv1beta1.RunFunctionResponse, cueResponse *fnv1beta1.RunFunctionResponse) (*fnv1beta1.RunFunctionResponse, error) <span class="cov8" title="1">{
         // selectively add returned resources without deleting any previous desired state
         if res.Desired == nil </span><span class="cov8" title="1">{
                 res.Desired = &amp;fnv1beta1.State{}
@@ -1048,14 +1115,33 @@ func (f *Cue) mergeResponse(res *fnv1beta1.RunFunctionResponse, desired *fnv1bet
                 res.Desired.Resources = map[string]*fnv1beta1.Resource{}
         }</span>
         // only set desired composite if the cue script actually returns it
-        <span class="cov8" title="1">if desired.GetComposite() != nil </span><span class="cov8" title="1">{
-                res.Desired.Composite = desired.GetComposite()
+        // TODO: maybe use fieldpath.Pave to only extract status
+        <span class="cov8" title="1">if cueResponse.Desired.GetComposite() != nil </span><span class="cov8" title="1">{
+                res.Desired.Composite = cueResponse.Desired.GetComposite()
         }</span>
         // set desired resources from cue output
-        <span class="cov8" title="1">for k, v := range desired.GetResources() </span><span class="cov8" title="1">{
+        <span class="cov8" title="1">for k, v := range cueResponse.Desired.GetResources() </span><span class="cov8" title="1">{
                 res.Desired.Resources[k] = v
         }</span>
-        <span class="cov8" title="1">return res</span>
+        // merge the context if cueResponse has something in it
+        <span class="cov8" title="1">if cueResponse.Context != nil </span><span class="cov8" title="1">{
+                ctxMap := map[string]interface{}{}
+                // set up base map, if found
+                if res.Context != nil </span><span class="cov8" title="1">{
+                        ctxMap = res.Context.AsMap()
+                }</span>
+                // merge values from cueResponse
+                <span class="cov8" title="1">for k, v := range cueResponse.Context.AsMap() </span><span class="cov8" title="1">{
+                        ctxMap[k] = v
+                }</span>
+                <span class="cov8" title="1">s, err := structpb.NewStruct(ctxMap)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, errors.Wrap(err, "set response context")
+                }</span>
+                <span class="cov8" title="1">res.Context = s</span>
+        }
+        // TODO: allow the cue layer to set warnings in cueResponse?
+        <span class="cov8" title="1">return res, nil</span>
 }
 </pre>
 		
